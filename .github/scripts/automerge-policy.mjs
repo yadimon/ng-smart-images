@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ECOSYSTEM = 'npm_and_yarn';
+const REQUIRED_CHECK = 'ci-gate';
 const ACCEPTED_AUTHORS = new Set(['dependabot[bot]', 'app/dependabot']);
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
@@ -35,7 +36,7 @@ function dependencyReason(dependency) {
   return null;
 }
 
-export function evaluate({ ecosystem, dependencies, commitAuthors } = {}) {
+export function evaluate({ ecosystem, dependencies, commitAuthors, requiredChecks } = {}) {
   const reasons = [];
   if (ecosystem !== ECOSYSTEM) reasons.push(`ecosystem is ${ecosystem}, expected ${ECOSYSTEM}`);
 
@@ -56,6 +57,10 @@ export function evaluate({ ecosystem, dependencies, commitAuthors } = {}) {
     }
   }
 
+  if (!Array.isArray(requiredChecks) || !requiredChecks.includes(REQUIRED_CHECK)) {
+    reasons.push(`base branch does not require the ${REQUIRED_CHECK} check`);
+  }
+
   return { eligible: reasons.length === 0, reasons };
 }
 
@@ -70,13 +75,15 @@ function readJson(name) {
 function main() {
   const dependencies = readJson('UPDATED_DEPENDENCIES_JSON');
   const authors = readJson('COMMIT_AUTHORS_JSON');
-  const inputErrors = [dependencies.error, authors.error].filter(Boolean);
+  const requiredChecks = readJson('REQUIRED_CHECKS_JSON');
+  const inputErrors = [dependencies.error, authors.error, requiredChecks.error].filter(Boolean);
   const { eligible, reasons } = inputErrors.length
     ? { eligible: false, reasons: inputErrors }
     : evaluate({
         ecosystem: process.env.PACKAGE_ECOSYSTEM,
         dependencies: dependencies.value,
         commitAuthors: authors.value,
+        requiredChecks: requiredChecks.value,
       });
 
   for (const reason of reasons) console.log(reason);
