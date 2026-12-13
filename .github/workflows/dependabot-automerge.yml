@@ -1,0 +1,44 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      - name: Check out policy from the base branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/scripts
+      - name: Collect commit authors
+        id: authors
+        run: echo "json=$(gh pr view "$PR_URL" --json commits --jq '[.commits[].authors[].login]')" >> "$GITHUB_OUTPUT"
+      - name: Read Dependabot metadata
+        id: metadata
+        continue-on-error: true
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
+      - name: Evaluate policy
+        id: policy
+        env:
+          PACKAGE_ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          UPDATED_DEPENDENCIES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          COMMIT_AUTHORS_JSON: ${{ steps.authors.outputs.json }}
+        run: node .github/scripts/automerge-policy.mjs
+      - name: Enable auto-merge
+        if: steps.policy.outputs.eligible == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+      - name: Disable auto-merge
+        if: steps.policy.outputs.eligible != 'true'
+        run: gh pr merge --disable-auto "$PR_URL" || true
