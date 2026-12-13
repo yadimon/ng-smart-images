@@ -1,0 +1,50 @@
+name: Smoke published
+# The run title identifies the package and version that were smoked.
+run-name: Smoke ${{ inputs.package }}@${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact published version to smoke
+        required: true
+      script:
+        description: npm script that smokes the published package
+        required: true
+      package:
+        description: npm package name
+        required: true
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+      script: { type: string, required: true }
+      package: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Wait for the registry to serve the exact version
+        env:
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          for attempt in $(seq 1 20); do
+            if [ "$(npm view "${PACKAGE}@${VERSION}" version 2>/dev/null)" = "${VERSION}" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "${PACKAGE}@${VERSION} not visible on npm after 5 minutes" >&2
+          exit 1
+      - name: Smoke the published version
+        env:
+          SMOKE_PUBLISHED_VERSION: ${{ inputs.version }}
+          SCRIPT: ${{ inputs.script }}
+        run: npm run "$SCRIPT"

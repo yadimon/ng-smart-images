@@ -17,6 +17,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.value }}
 
     steps:
       - name: Checkout
@@ -48,5 +50,20 @@ jobs:
       - name: Verify repository
         run: npm run check
 
+      - name: Read package version
+        id: version
+        run: echo "value=$(node -p "require('./packages/ng-smart-images/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Rehearse publish
+        run: npm run publish:dry-run
+
       - name: Publish to npm with Trusted Publishing
         run: npm publish --workspace @yadimon/ng-smart-images
+
+  smoke:
+    needs: publish
+    uses: ./.github/workflows/smoke-published.yml
+    with:
+      package: '@yadimon/ng-smart-images'
+      script: 'smoke:published'
+      version: ${{ needs.publish.outputs.version }}

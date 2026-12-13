@@ -5,13 +5,17 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
     groups:
-      compatible-updates:
-        patterns:
-          - '*'
-        update-types:
-          - minor
-          - patch
+      dev-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+        exclude-patterns: [sharp, tinyglobby]
+      prod-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+        exclude-patterns: [sharp, tinyglobby]
     ignore:
       - dependency-name: typescript
         update-types:
