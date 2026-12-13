@@ -13,6 +13,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    concurrency:
+      group: dependabot-automerge-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       PR_URL: ${{ github.event.pull_request.html_url }}
@@ -25,6 +28,14 @@ jobs:
       - name: Collect commit authors
         id: authors
         run: echo "json=$(gh pr view "$PR_URL" --json commits --jq '[.commits[].authors[].login]')" >> "$GITHUB_OUTPUT"
+      - name: Read required checks of the base branch
+        id: gate
+        env:
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          checks="$(gh api "repos/$REPO/rules/branches/$BASE_REF" --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]')"
+          echo "json=$checks" >> "$GITHUB_OUTPUT"
       - name: Read Dependabot metadata
         id: metadata
         continue-on-error: true
@@ -35,10 +46,22 @@ jobs:
           PACKAGE_ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
           UPDATED_DEPENDENCIES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
           COMMIT_AUTHORS_JSON: ${{ steps.authors.outputs.json }}
+          REQUIRED_CHECKS_JSON: ${{ steps.gate.outputs.json }}
         run: node .github/scripts/automerge-policy.mjs
       - name: Enable auto-merge
         if: steps.policy.outputs.eligible == 'true'
-        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
       - name: Disable auto-merge
-        if: steps.policy.outputs.eligible != 'true'
-        run: gh pr merge --disable-auto "$PR_URL" || true
+        if: always() && steps.policy.outputs.eligible != 'true'
+        run: |
+          requested="$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "$requested" = "true" ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
+          requested="$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "$requested" != "false" ]; then
+            echo "Auto-merge is still requested for $PR_URL" >&2
+            exit 1
+          fi
